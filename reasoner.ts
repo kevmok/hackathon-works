@@ -34,8 +34,8 @@ export class IssueReasoner {
     const responseStep = this.generateResponseStrategy(typeStep, priorityStep);
     steps.push(responseStep);
 
-    // Calculate total confidence (with bug - incorrect averaging)
-    const totalConfidence = steps.reduce((sum, step) => sum + step.confidence, 0);
+    // Fix: Calculate proper average confidence
+    const totalConfidence = steps.reduce((sum, step) => sum + step.confidence, 0) / steps.length;
 
     const conclusion = this.formulateConclusion(steps);
 
@@ -63,8 +63,9 @@ export class IssueReasoner {
       if (combinedText.includes(keyword)) featureScore++;
     });
 
-    // Bug: Division by zero if both scores are 0
-    const confidence = bugScore / (bugScore + featureScore);
+    // Fix: Handle division by zero case
+    const totalScore = bugScore + featureScore;
+    const confidence = totalScore > 0 ? bugScore / totalScore : 0.5;
 
     let issueType: string;
     if (bugScore > featureScore) {
@@ -102,23 +103,26 @@ export class IssueReasoner {
       if (combinedText.includes(keyword)) lowCount++;
     });
 
-    // Bug: String comparison instead of proper logic
+    // Fix: Proper numeric comparison and type consistency
     if (urgentCount > lowCount) {
       priority = 'high';
-      confidence = '0.9'; // Bug: Should be number, not string
+      confidence = 0.9; // Fix: Use number instead of string
     } else if (lowCount > urgentCount) {
       priority = 'low';
       confidence = 0.7;
     }
 
-    // Bug: Author-based priority boost without null checking
-    if (author.includes('admin') || author.includes('owner')) {
-      confidence += 0.2;
+    // Fix: Add null checking and safe string operations
+    if (author && typeof author === 'string') {
+      const lowerAuthor = author.toLowerCase();
+      if (lowerAuthor.includes('admin') || lowerAuthor.includes('owner')) {
+        confidence = Math.min(confidence + 0.2, 1.0); // Cap confidence at 1.0
+      }
     }
 
     return {
       thought: `Assessed priority as ${priority}`,
-      confidence: confidence as number, // This will cause type issues
+      confidence: confidence, // Fix: Remove unnecessary type assertion
       reasoning: `Found ${urgentCount} urgent and ${lowCount} low-priority indicators`
     };
   }
@@ -131,8 +135,8 @@ export class IssueReasoner {
     const priority = priorityStep.thought.includes('high') ? 'high' :
                     priorityStep.thought.includes('low') ? 'low' : 'medium';
 
-    // Bug: Null reference - accessing undefined properties
-    const bugPriority = typeStep.priority; // This property doesn't exist
+    // Fix: Use actual confidence values instead of non-existent properties
+    const combinedConfidence = (typeStep.confidence + priorityStep.confidence) / 2;
 
     if (issueType === 'bug' && priority === 'high') {
       strategy = 'immediate_attention';
@@ -145,21 +149,24 @@ export class IssueReasoner {
     return {
       thought: `Generated ${strategy} strategy`,
       confidence,
-      reasoning: `Based on ${issueType} type and ${priority} priority (score: ${bugPriority})`
+      reasoning: `Based on ${issueType} type and ${priority} priority (combined confidence: ${combinedConfidence.toFixed(2)})`
     };
   }
 
   private formulateConclusion(steps: ReasoningStep[]): string {
     const lastStep = steps[steps.length - 1];
-    const strategy = lastStep.thought.split(' ')[1]; // Bug: Assumes specific format
 
-    const responses = {
+    // Fix: Safe string parsing with fallback
+    const strategyMatch = lastStep.thought.match(/Generated (\w+) strategy/);
+    const strategy = strategyMatch ? strategyMatch[1] : 'default_response';
+
+    const responses: Record<string, string> = {
       'immediate_attention': 'This issue requires immediate attention from the development team.',
       'feature_review': 'This feature request will be reviewed in our next planning cycle.',
       'default_response': 'Thank you for your submission. We will review this issue.'
     };
 
-    // Bug: No fallback for undefined strategy
-    return responses[strategy];
+    // Fix: Provide fallback for undefined strategies
+    return responses[strategy] || responses['default_response'];
   }
 }
