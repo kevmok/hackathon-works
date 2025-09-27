@@ -2,11 +2,14 @@ import { serve } from "bun";
 import { sign } from "jsonwebtoken";
 import { readFileSync } from "fs";
 import crypto from "crypto";
+import { IssueReasoner } from "./reasoner";
 
 const APP_ID = process.env.GITHUB_APP_ID || "2020403";
 const PRIVATE_KEY_PATH = process.env.PRIVATE_KEY_PATH || "./issue.pem";
 const WEBHOOK_SECRET = process.env.WEBHOOK_SECRET || "";
 const PORT = process.env.PORT || 3000;
+
+const reasoner = new IssueReasoner();
 
 interface GitHubIssue {
   number: number;
@@ -99,11 +102,21 @@ function verifyWebhookSignature(payload: string, signature: string): boolean {
 
 async function handleIssueOpened(payload: WebhookPayload) {
   console.log(`Issue opened: #${payload.issue.number} - ${payload.issue.title}`);
-  
+
   try {
     const token = await getInstallationAccessToken(payload.installation.id);
-    const comment = `👋 Thanks for opening this issue, @${payload.issue.user.login}! We'll take a look at it soon.`;
-    
+
+    // Use reasoner to analyze the issue and generate intelligent response
+    const reasoning = await reasoner.analyzeIssue(
+      payload.issue.title,
+      payload.issue.body || "",
+      payload.issue.user.login
+    );
+
+    console.log(`Reasoner analysis:`, reasoning);
+
+    const comment = `👋 Thanks for opening this issue, @${payload.issue.user.login}!\n\n${reasoning.conclusion}\n\n_Confidence: ${Math.round(reasoning.totalConfidence * 100)}%_`;
+
     await commentOnIssue(
       payload.repository.owner.login,
       payload.repository.name,
@@ -111,8 +124,8 @@ async function handleIssueOpened(payload: WebhookPayload) {
       comment,
       token
     );
-    
-    console.log(`Commented on issue #${payload.issue.number}`);
+
+    console.log(`Commented on issue #${payload.issue.number} with reasoned response`);
   } catch (error) {
     console.error("Error handling issue opened:", error);
   }
